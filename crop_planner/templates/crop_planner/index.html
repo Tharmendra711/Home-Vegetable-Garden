@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VegSpace Sri Lanka - Crop Planning Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c5530;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .form-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .results {
+            margin-top: 30px;
+            padding: 20px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+            display: none;
+        }
+        .crop-list {
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+        }
+        .crop-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+        }
+        .crop-item:hover {
+            background-color: #f0f0f0;
+        }
+        .selected-crops {
+            margin-top: 15px;
+        }
+        .selected-crop {
+            display: inline-block;
+            background-color: #4CAF50;
+            color: white;
+            padding: 5px 10px;
+            margin: 2px;
+            border-radius: 15px;
+            font-size: 14px;
+        }
+        .ascii-diagram {
+            background-color: #f8f8f8;
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            white-space: pre;
+            overflow-x: auto;
+            border-radius: 5px;
+        }
+        .custom-allocation-input {
+            margin: 10px 0;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background-color: #f9f9f9;
+        }
+        .custom-allocation-input label {
+            display: inline-block;
+            width: 200px;
+            font-weight: bold;
+        }
+        .custom-allocation-input input {
+            width: 100px;
+            display: inline-block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🌱 VegSpace Sri Lanka</h1>
+        <p style="text-align: center; color: #666; margin-bottom: 30px;">
+            Interactive crop space planning tool using Department of Agriculture Sri Lanka recommendations
+        </p>
+
+        <form id="cropPlannerForm">
+            <div class="form-section">
+                <h3>Plot Dimensions</h3>
+                <div class="form-group">
+                    <label for="plotShape">Plot Shape:</label>
+                    <select id="plotShape" name="plotShape" required>
+                        <option value="rectangle">Rectangle</option>
+                        <option value="circle">Circle</option>
+                        <option value="irregular">Irregular</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="plotLength">Length (meters):</label>
+                    <input type="number" id="plotLength" name="plotLength" step="0.1" min="0.1" required>
+                </div>
+                <div class="form-group">
+                    <label for="plotWidth">Width (meters):</label>
+                    <input type="number" id="plotWidth" name="plotWidth" step="0.1" min="0.1" required>
+                </div>
+            </div>
+
+            <div class="form-section">
+                <h3>Crop Selection</h3>
+                <div class="form-group">
+                    <label>Select Crops:</label>
+                    <div class="crop-list">
+                        {% for crop in crops %}
+                        <div class="crop-item" data-crop-id="{{ crop.id }}" data-crop-name="{{ crop.name }}">
+                            <strong>{{ crop.name }}</strong><br>
+                            <small>Spacing: {{ crop.spacing_display }} | Category: {{ crop.get_category_display }}</small>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="selected-crops">
+                    <label>Selected Crops:</label>
+                    <div id="selectedCropsList"></div>
+                </div>
+            </div>
+
+            <div class="form-section">
+                <h3>Calculation Options</h3>
+                <div class="form-group">
+                    <label for="allocationMethod">Allocation Method:</label>
+                    <select id="allocationMethod" name="allocationMethod" onchange="toggleCustomAllocation()">
+                        <option value="equal">Equal Space Allocation</option>
+                        <option value="custom">Custom Percentage Allocation</option>
+                    </select>
+                </div>
+                <div id="customAllocationSection" style="display: none;">
+                    <h4>Custom Allocation Percentages</h4>
+                    <p>Enter percentage for each selected crop (total should equal 100%)</p>
+                    <div id="customAllocationInputs"></div>
+                </div>
+            </div>
+
+            <button type="submit">Calculate Plant Counts</button>
+        </form>
+
+        <div id="results" class="results">
+            <h3>Results</h3>
+            <div id="resultsContent"></div>
+        </div>
+    </div>
+
+    <script>
+        let selectedCrops = [];
+
+        // Handle crop selection
+        document.querySelectorAll('.crop-item').forEach(item => {
+            item.addEventListener('click', function() {
+                const cropId = this.dataset.cropId;
+                const cropName = this.dataset.cropName;
+                
+                if (selectedCrops.find(crop => crop.id === cropId)) {
+                    // Remove crop
+                    selectedCrops = selectedCrops.filter(crop => crop.id !== cropId);
+                    this.style.backgroundColor = '';
+                } else {
+                    // Add crop (max 3)
+                    if (selectedCrops.length < 3) {
+                        selectedCrops.push({id: cropId, name: cropName});
+                        this.style.backgroundColor = '#e8f5e8';
+                    } else {
+                        alert('Maximum 3 crops allowed for intercropping');
+                    }
+                }
+                updateSelectedCropsDisplay();
+            });
+        });
+
+        function updateSelectedCropsDisplay() {
+            const container = document.getElementById('selectedCropsList');
+            container.innerHTML = '';
+            
+            selectedCrops.forEach(crop => {
+                const span = document.createElement('span');
+                span.className = 'selected-crop';
+                span.textContent = crop.name;
+                container.appendChild(span);
+            });
+            
+            // Update custom allocation inputs if needed
+            updateCustomAllocationInputs();
+        }
+
+        function toggleCustomAllocation() {
+            const method = document.getElementById('allocationMethod').value;
+            const section = document.getElementById('customAllocationSection');
+            
+            if (method === 'custom') {
+                section.style.display = 'block';
+                updateCustomAllocationInputs();
+            } else {
+                section.style.display = 'none';
+            }
+        }
+
+        function updateCustomAllocationInputs() {
+            const container = document.getElementById('customAllocationInputs');
+            container.innerHTML = '';
+            
+            if (selectedCrops.length === 0) return;
+            
+            const equalPercent = (100 / selectedCrops.length).toFixed(1);
+            
+            selectedCrops.forEach((crop, index) => {
+                const div = document.createElement('div');
+                div.className = 'custom-allocation-input';
+                
+                const label = document.createElement('label');
+                label.textContent = crop.name + ':';
+                
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.step = '0.1';
+                input.min = '0';
+                input.max = '100';
+                input.value = equalPercent;
+                input.id = `allocation_${crop.id}`;
+                
+                const span = document.createElement('span');
+                span.textContent = '%';
+                span.style.marginLeft = '5px';
+                
+                div.appendChild(label);
+                div.appendChild(input);
+                div.appendChild(span);
+                container.appendChild(div);
+            });
+        }
+
+        // Handle form submission
+        document.getElementById('cropPlannerForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            if (selectedCrops.length === 0) {
+                alert('Please select at least one crop');
+                return;
+            }
+
+            // Prepare crops data with allocation percentages
+            let cropsData = selectedCrops.map(crop => ({id: parseInt(crop.id)}));
+            
+            // Add allocation percentages for custom method
+            if (document.getElementById('allocationMethod').value === 'custom') {
+                cropsData = selectedCrops.map(crop => {
+                    const allocationInput = document.getElementById(`allocation_${crop.id}`);
+                    return {
+                        id: parseInt(crop.id),
+                        allocation_percent: parseFloat(allocationInput.value)
+                    };
+                });
+            }
+
+            const formData = {
+                plot_shape: document.getElementById('plotShape').value,
+                plot_dimensions: {
+                    length: parseFloat(document.getElementById('plotLength').value),
+                    width: parseFloat(document.getElementById('plotWidth').value)
+                },
+                margins: {
+                    border: 0.5,
+                    walkway: 0.3
+                },
+                crops: cropsData,
+                allocation_method: document.getElementById('allocationMethod').value
+            };
+
+            // Send calculation request
+            fetch('/api/calculate/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(formData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    displayResults(data.result);
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('An error occurred while calculating');
+            });
+        });
+
+        function displayResults(result) {
+            const resultsDiv = document.getElementById('results');
+            const contentDiv = document.getElementById('resultsContent');
+            
+            if (result.error) {
+                contentDiv.innerHTML = `<p style="color: red;">Error: ${result.error}</p>`;
+            } else {
+                let html = '<div style="margin-bottom: 20px;">';
+                html += `<h4>Plot Information</h4>`;
+                html += `<p><strong>Total Area:</strong> ${result.plot_data.total_area_m2} m²</p>`;
+                html += `<p><strong>Usable Length:</strong> ${result.plot_data.usable_length} m</p>`;
+                html += `<p><strong>Usable Width:</strong> ${result.plot_data.usable_width} m</p>`;
+                html += '</div>';
+
+                html += '<div>';
+                html += '<h4>Crop Results</h4>';
+                result.crops.forEach(crop => {
+                    if (crop.error) {
+                        html += `<p style="color: red;">${crop.crop_name}: ${crop.error}</p>`;
+                    } else {
+                        html += `<div style="border: 1px solid #ddd; padding: 15px; margin: 10px 0; border-radius: 5px;">`;
+                        html += `<h5>${crop.crop_name}</h5>`;
+                        html += `<p><strong>Total Plants:</strong> ${crop.total_plants}</p>`;
+                        html += `<p><strong>Plants per Row:</strong> ${crop.plants_per_row}</p>`;
+                        html += `<p><strong>Number of Rows:</strong> ${crop.num_rows}</p>`;
+                        html += `<p><strong>Allocated Area:</strong> ${crop.allocated_area_m2} m²</p>`;
+                        html += `<p><strong>Allocation Percentage:</strong> ${crop.allocation_percent}%</p>`;
+                        html += '</div>';
+                    }
+                });
+                html += '</div>';
+                
+                // Add ASCII diagrams if available
+                if (result.ascii_diagram) {
+                    html += '<div style="margin-top: 20px;">';
+                    html += '<h4>Plot Layout Overview</h4>';
+                    html += '<div class="ascii-diagram">' + result.ascii_diagram + '</div>';
+                    html += '</div>';
+                }
+                
+                if (result.plant_level_diagram) {
+                    html += '<div style="margin-top: 20px;">';
+                    html += '<h4>Plant-Level Layout (Individual Plant Positions)</h4>';
+                    html += '<div class="ascii-diagram">' + result.plant_level_diagram + '</div>';
+                    html += '</div>';
+                }
+                
+                contentDiv.innerHTML = html;
+            }
+            
+            resultsDiv.style.display = 'block';
+        }
+    </script>
+</body>
+</html>
